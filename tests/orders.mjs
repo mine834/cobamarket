@@ -5,6 +5,7 @@ await db.exec(`create role anon;create role authenticated;create schema auth;cre
 await db.exec(read('tests/fixtures/00-setup.sql'));await db.exec(read('tests/fixtures/01-upgrade.sql'));
 await db.exec(`update shop_settings set site_content='{"checkout":{"enabled":false,"delivery_fee":3000}}';`);
 await db.exec(read('migrations/03-orders.sql'));await db.exec(read('migrations/03-orders.sql'));
+await db.exec(read('migrations/05-product-options.sql'));await db.exec(read('migrations/05-product-options.sql'));
 const admin='11111111-1111-4111-8111-111111111111';await db.exec(`insert into auth.users values('${admin}');insert into admin_users values('${admin}');insert into products(id,name,cat,unit,price,img,stock,active) values(1,'Stocked','Хүнс','1ш',2000,'https://example.test/a.jpg',5,true),(2,'Unknown','Хүнс','1ш',1000,'https://example.test/b.jpg',null,true);`);
 await db.exec("set role anon;set request.jwt.claim.sub=''");
 const customer={name:'Test',phone:'99112233',address:'Test address',note:''};
@@ -31,6 +32,16 @@ await assert.rejects(db.query('select submit_order_review($1,6,\'test\')',[o.tra
 request='00000000-0000-4000-8000-000000000004';const cancel=(await place(request,[{id:1,quantity:1}])).rows[0].v;
 await db.exec(`reset role;set role authenticated;set request.jwt.claim.sub='${admin}'`);row=(await db.query('select * from shop_orders where request_key=$1',[request])).rows[0];await status('cancelled','new');await status('cancelled','cancelled');assert.equal((await db.query('select stock from products where id=1')).rows[0].stock,3);
 await db.exec('reset role');
+// Supplier and custom state choices must be admin-only, with stable references on rename.
+await db.exec("set role anon;set request.jwt.claim.sub=''");await assert.rejects(db.query('select * from shop_product_sources'));await assert.rejects(db.query("insert into shop_product_statuses(label) values('Bad')"));
+await db.exec(`reset role;set role authenticated;set request.jwt.claim.sub='${admin}'`);
+assert.equal((await db.query('select count(*)::int n from shop_product_sources')).rows[0].n,3);
+const supplier=(await db.query("insert into shop_product_sources(label) values('Supplier A') returning source_key")).rows[0].source_key;
+const productState=(await db.query("insert into shop_product_statuses(label) values('Incoming') returning status_key")).rows[0].status_key;
+await db.query('update products set supplier_key=$1,custom_status_key=$2 where id=1',[supplier,productState]);
+await db.query("update shop_product_sources set label='Supplier B' where source_key=$1",[supplier]);assert.equal((await db.query('select supplier_key from products where id=1')).rows[0].supplier_key,supplier);
+await assert.rejects(db.query("insert into shop_product_sources(label) values(' supplier b ')"));await assert.rejects(db.query("update products set supplier_key='missing' where id=1"));
+await db.exec("set request.jwt.claim.sub='22222222-2222-4222-8222-222222222222'");assert.equal((await db.query('select count(*)::int n from shop_product_sources')).rows[0].n,0);await assert.rejects(db.query("insert into shop_product_sources(label) values('Unauthorized')"));await db.exec('reset role');
 // Substitute only external services; execute the real background outbox logic.
 await db.exec(`create schema vault;create table vault.decrypted_secrets(id uuid primary key,decrypted_secret text);create function vault.create_secret(secret text,name text) returns uuid language plpgsql as $$declare sid uuid=gen_random_uuid();begin insert into vault.decrypted_secrets values(sid,secret);return sid;end;$$;create function vault.update_secret(sid uuid,secret text) returns void language sql as $$update vault.decrypted_secrets set decrypted_secret=secret where id=sid$$;create schema extensions;create table public.test_http_calls(body jsonb);revoke all on public.test_http_calls from public,anon,authenticated;create function extensions.http_post(uri text,body text,content_type text) returns table(status integer,content text) language plpgsql as $$begin if current_setting('test.http_fail',true)='true' then raise exception 'provider secret failure';end if;insert into public.test_http_calls values(body::jsonb);return query select coalesce(nullif(current_setting('test.http_status',true),''),'200')::integer,case when current_setting('test.http_status',true)='403' then '{"ok":false}' else '{"ok":true}' end;end;$$;create schema cron;create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;`);
 const notificationSql=read('migrations/04-notifications.sql').replace(/^create extension.*;$/gm,'');await db.exec(notificationSql);await db.exec(notificationSql);
