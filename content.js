@@ -12,6 +12,7 @@ const D={
  footer:{description:'Өдөр бүрийн хэрэгцээ, нэг дор.',copyright:'© Coba Market',contact_label:'Холбоо барих',phone:'',email:'',address:'',hours:'',facebook:'',instagram:'',notice:''},
  policies:{delivery_title:'Хүргэлтийн мэдээлэл',delivery_text:'Хүргэлтийн нөхцөл ороогүй байна.',about_title:'Бидний тухай',about_text:'',returns_title:'Буцаалтын нөхцөл',returns_text:'Буцаалтын нөхцөл ороогүй байна.'},
  checkout:{enabled:false,title:'Захиалга илгээх',message:'Захиалга хүлээн авах тохиргоо одоогоор хийгдээгүй байна. Холбоо барих мэдээллээр лавлаарай.',delivery_fee:0},
+ bank_transfer:{enabled:false,cod_enabled:true,bank:'',account:'',holder:'',instructions:'Гүйлгээний утгад захиалгын дугаараа бичнэ үү. Шилжүүлсний дараа баримтын зургаа оруулна уу.'},
  theme:{primary:'#5433eb',ink:'#242328',background:'#ffffff',card_radius:22}
 };
 const text=(key,label,type='text')=>({key,label,type});
@@ -29,6 +30,7 @@ window.ContentSections=[
 {key:'footer',label:'Footer, холбоо барих',fields:[text('description','Дэлгүүрийн танилцуулга','textarea'),text('copyright','Доод мөр'),text('contact_label','Холбоо барих товчны нэр'),text('phone','Утас'),text('email','И-мэйл','email'),text('address','Хаяг','textarea'),text('hours','Ажиллах цаг'),text('facebook','Facebook холбоос','url'),text('instagram','Instagram холбоос','url'),text('notice','Нэмэлт тайлбар','textarea')]},
 {key:'policies',label:'Хүргэлт, буцаалт, тухай',fields:[text('delivery_title','Хүргэлтийн гарчиг'),text('delivery_text','Хүргэлтийн нөхцөл','textarea'),text('about_title','Бидний тухай гарчиг'),text('about_text','Бидний тухай','textarea'),text('returns_title','Буцаалтын гарчиг'),text('returns_text','Буцаалтын нөхцөл','textarea')]},
 {key:'checkout',label:'Захиалгын тохиргоо',fields:[text('enabled','Бодит захиалга хүлээн авах',toggle),text('title','Захиалгын гарчиг'),text('message','Захиалга хаалттай үеийн тайлбар','textarea'),text('delivery_fee','Хүргэлтийн төлбөр, ₮','number')]},
+{key:'bank_transfer',label:'Төлбөрийн тохиргоо',fields:[text('cod_enabled','Хүлээн авахдаа төлөхийг зөвшөөрөх',toggle),text('enabled','Дансаар төлөхийг зөвшөөрөх',toggle),text('bank','Банкны нэр'),text('account','Дансны дугаар / IBAN'),text('holder','Данс эзэмшигчийн нэр'),text('instructions','Шилжүүлгийн тайлбар','textarea')]},
 {key:'theme',label:'Өнгө, харагдац',fields:[text('primary','Үндсэн өнгө','color'),text('ink','Текстийн өнгө','color'),text('background','Хуудасны дэвсгэр','color'),text('card_radius','Картын булан, px','number')]}
 ];
 function clone(v){return JSON.parse(JSON.stringify(v))}
