@@ -53,4 +53,42 @@ await db.exec('reset role;select coba_private.flush_telegram()');assert.equal((a
 // Notification provider outage: order insert is independent of all HTTP calls.
 await db.exec("set test.http_fail='true';set role anon;set request.jwt.claim.sub=''");o=(await place('00000000-0000-4000-8000-000000000005',[{id:1,quantity:1}])).rows[0].v;assert.ok(o.order_number);await db.exec('reset role');assert.equal(Number((await db.query('select stock from products where id=1')).rows[0].stock),2);await db.exec('select coba_private.flush_telegram()');assert.equal((await db.query('select state from coba_private.telegram_outbox where order_id=(select id from shop_orders where tracking_token=$1)',[o.tracking_token])).rows[0].state,'pending');
 await db.exec("set test.http_fail='false';set test.http_status='403';update coba_private.telegram_outbox set next_attempt=now() where state='pending';select coba_private.flush_telegram()");const body=(await db.query('select body from public.test_http_calls limit 1 offset 1')).rows[0].body;assert.ok(!body.text.includes(customer.phone)&&!body.text.includes(customer.address));assert.equal((await db.query('select state from coba_private.telegram_outbox order by id desc limit 1')).rows[0].state,'failed');
+
+await db.exec('reset role');await db.exec(read('migrations/08-bank-transfer.sql'));await db.exec(read('migrations/08-bank-transfer.sql'));
+await db.exec(`update shop_settings set site_content=jsonb_set(site_content,'{bank_transfer}','{"enabled":true,"cod_enabled":true,"bank":"Test Bank","account":"MN00TEST","holder":"Test Holder","instructions":"Use order number"}');update products set stock=100 where id=1;`);
+const bankCustomer={...customer,payment_method:'bank_transfer',phone:'99001122'};
+const bankPlace=()=>db.query('select place_shop_order_v2($1,$2,$3) as v',[bankCustomer,[{id:1,quantity:1}],'10000000-0000-4000-8000-000000000001']);
+await db.exec("set role anon;set request.jwt.claim.sub=''");
+const bankOrder=(await bankPlace()).rows[0].v;
+assert.deepEqual((await bankPlace()).rows[0].v,bankOrder);
+const payment=()=>db.query('select get_order_payment($1) as p',[bankOrder.tracking_token]);
+assert.equal((await payment()).rows[0].p.status,'awaiting_payment');
+await assert.rejects(db.query('select * from shop_payment_receipts'));
+await assert.rejects(db.query('select admin_payment_receipt(gen_random_uuid())'));
+await assert.rejects(db.query("select review_bank_payment(gen_random_uuid(),gen_random_uuid(),true,'')"));
+await assert.rejects(db.query('select submit_payment_receipt($1,$2,$3)',[bankOrder.tracking_token,'abc','text/html']));
+const image=Buffer.from('89504e470d0a1a0a0000000000000000','hex').toString('base64');
+const submitReceipt=()=>db.query('select submit_payment_receipt($1,$2,$3)',[bankOrder.tracking_token,image,'image/png']);
+await submitReceipt();assert.equal((await payment()).rows[0].p.status,'checking');assert.equal('base64' in (await payment()).rows[0].p,false);
+await assert.rejects(submitReceipt());
+await db.exec(`reset role;set role authenticated;set request.jwt.claim.sub='${admin}'`);
+let bankRow=(await db.query('select * from shop_orders where tracking_token=$1',[bankOrder.tracking_token])).rows[0];
+let receipt=(await db.query('select admin_payment_receipt($1) as r',[bankRow.id])).rows[0].r;
+await assert.rejects(db.query("select review_bank_payment($1,gen_random_uuid(),true,'')",[bankRow.id]));
+await db.query("select review_bank_payment($1,$2,false,$3)",[bankRow.id,receipt.receipt_id,'Unreadable']);
+await db.exec("set role anon;set request.jwt.claim.sub=''");assert.equal((await payment()).rows[0].p.status,'rejected');await submitReceipt();
+await db.exec(`reset role;set role authenticated;set request.jwt.claim.sub='${admin}'`);
+const freshReceipt=(await db.query('select admin_payment_receipt($1) as r',[bankRow.id])).rows[0].r;
+assert.notEqual(freshReceipt.receipt_id,receipt.receipt_id);
+await assert.rejects(db.query("select review_bank_payment($1,$2,true,'')",[bankRow.id,receipt.receipt_id]));
+await db.query("select review_bank_payment($1,$2,true,'')",[bankRow.id,freshReceipt.receipt_id]);
+await db.exec("set role anon;set request.jwt.claim.sub=''");assert.equal((await payment()).rows[0].p.status,'paid');await assert.rejects(submitReceipt());
+// Configuration edits do not change the account originally shown for an order.
+await db.exec(`reset role;update shop_settings set site_content=jsonb_set(site_content,'{bank_transfer,account}','"MNNEW"');set role anon;set request.jwt.claim.sub=''`);
+assert.equal((await payment()).rows[0].p.account.account,'MN00TEST');
+const codOrder=(await place('10000000-0000-4000-8000-000000000002',[{id:1,quantity:1}])).rows[0].v;
+const codPayment=(await db.query('select get_order_payment($1) as p',[codOrder.tracking_token])).rows[0].p;assert.equal(codPayment.method,'cod');assert.equal(codPayment.status,'unpaid');
+await assert.rejects(db.query('select submit_payment_receipt($1,$2,$3)',[codOrder.tracking_token,image,'image/png']));
+await db.exec('reset role');
+console.log('PASS: payment account snapshots, private receipts, token isolation, bank/COD selection, upload validation, manual review, rejected receipt resubmission, stale review protection and paid-state protection.');
 console.log('PASS: migrations rerun, stock refusal/reservation, server prices, retry idempotency, private tracking, strict transitions, stale ETA conflicts, one-time cancellation, delivered-only unique reviews, admin-only Telegram settings, private outbox, HTTP delivery/failure and order survival during notification outages.');await db.close();
