@@ -90,5 +90,15 @@ const codOrder=(await place('10000000-0000-4000-8000-000000000002',[{id:1,quanti
 const codPayment=(await db.query('select get_order_payment($1) as p',[codOrder.tracking_token])).rows[0].p;assert.equal(codPayment.method,'cod');assert.equal(codPayment.status,'unpaid');
 await assert.rejects(db.query('select submit_payment_receipt($1,$2,$3)',[codOrder.tracking_token,image,'image/png']));
 await db.exec('reset role');
+await db.exec('reset role');await db.exec(read('migrations/09-order-trash.sql'));await db.exec(read('migrations/09-order-trash.sql'));
+await db.exec("set role anon;set request.jwt.claim.sub=''");await assert.rejects(db.query('select trash_shop_order($1,false)',[bankRow.id]));
+await db.exec(`reset role;set role authenticated;set request.jwt.claim.sub='${admin}'`);
+await assert.rejects(db.query('select trash_shop_order($1,false)',[bankRow.id]),/дуусгах/);
+const done=(await db.query("select id from shop_orders where status='completed' limit 1")).rows[0];
+const unchangedStock=Number((await db.query('select stock from products where id=1')).rows[0].stock);
+await db.query('select trash_shop_order($1,false)',[done.id]);assert.ok((await db.query('select deleted_at from shop_orders where id=$1',[done.id])).rows[0].deleted_at);
+await db.query('select trash_shop_order($1,false)',[done.id]);await db.query('select trash_shop_order($1,true)',[done.id]);assert.equal((await db.query('select deleted_at from shop_orders where id=$1',[done.id])).rows[0].deleted_at,null);
+assert.equal(Number((await db.query('select stock from products where id=1')).rows[0].stock),unchangedStock);
+console.log('PASS: order trash is admin-only, rejects active orders, restores completed orders and does not change stock.');
 console.log('PASS: payment account snapshots, private receipts, token isolation, bank/COD selection, upload validation, manual review, rejected receipt resubmission, stale review protection and paid-state protection.');
 console.log('PASS: migrations rerun, stock refusal/reservation, server prices, retry idempotency, private tracking, strict transitions, stale ETA conflicts, one-time cancellation, delivered-only unique reviews, admin-only Telegram settings, private outbox, HTTP delivery/failure and order survival during notification outages.');await db.close();
