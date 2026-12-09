@@ -99,6 +99,17 @@ const unchangedStock=Number((await db.query('select stock from products where id
 await db.query('select trash_shop_order($1,false)',[done.id]);assert.ok((await db.query('select deleted_at from shop_orders where id=$1',[done.id])).rows[0].deleted_at);
 await db.query('select trash_shop_order($1,false)',[done.id]);await db.query('select trash_shop_order($1,true)',[done.id]);assert.equal((await db.query('select deleted_at from shop_orders where id=$1',[done.id])).rows[0].deleted_at,null);
 assert.equal(Number((await db.query('select stock from products where id=1')).rows[0].stock),unchangedStock);
+await db.exec('reset role');await db.exec(read('migrations/10-delete-product-options.sql'));await db.exec(read('migrations/10-delete-product-options.sql'));
+await db.exec("reset role;insert into shop_product_sources(source_key,label) values('test-delete','Disposable source');insert into shop_product_statuses(status_key,label) values('test-delete','Disposable state');update products set supplier_key='test-delete',custom_status_key='test-delete' where id=1;");
+const stamps=(await db.query("select (select updated_at from shop_product_sources where source_key='test-delete') as src,(select updated_at from shop_product_statuses where status_key='test-delete') as status")).rows[0];
+await db.exec("set role authenticated;set request.jwt.claim.sub=''");
+await assert.rejects(db.query("select delete_product_option('source','test-delete',$1)",[stamps.src]),/Админ/);
+await db.exec(`set request.jwt.claim.sub='${admin}'`);
+await assert.rejects(db.query("select delete_product_option('source','test-delete','2000-01-01')"),/CONCURRENT/);
+await db.query("select delete_product_option('source','test-delete',$1)",[stamps.src]);
+await db.query("select delete_product_option('status','test-delete',$1)",[stamps.status]);
+const kept=(await db.query('select supplier_key,custom_status_key,stock from products where id=1')).rows[0];assert.equal(kept.supplier_key,null);assert.equal(kept.custom_status_key,null);assert.equal(Number(kept.stock),unchangedStock);
+console.log('PASS: option deletion is admin-only, detects stale edits and preserves products and stock while clearing assignments.');
 console.log('PASS: order trash is admin-only, rejects active orders, restores completed orders and does not change stock.');
 console.log('PASS: payment account snapshots, private receipts, token isolation, bank/COD selection, upload validation, manual review, rejected receipt resubmission, stale review protection and paid-state protection.');
 console.log('PASS: migrations rerun, stock refusal/reservation, server prices, retry idempotency, private tracking, strict transitions, stale ETA conflicts, one-time cancellation, delivered-only unique reviews, admin-only Telegram settings, private outbox, HTTP delivery/failure and order survival during notification outages.');await db.close();
