@@ -4,3 +4,5 @@ aside{width:255px;padding:25px 18px;overflow-y:auto}aside nav{margin:27px 0 15px
 .option-rows{display:grid;gap:14px;margin:20px 0}.option-row{display:flex;align-items:end;gap:12px}.option-row label{flex:1;margin:0}.option-row button{white-space:nowrap;margin-bottom:2px}.product-state{display:block;font-size:12px;margin-top:6px;color:#6b567f}#optionsDialog{width:min(620px,94vw)}@media(max-width:560px){.option-row{align-items:stretch;flex-direction:column}.option-row button{align-self:flex-end}}
 
 .option-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.option-tabs button.selected{background:#eee8ff;color:#5433eb;border-color:#cfc3ff;font-weight:600}
+
+.option-row{flex-wrap:wrap}.option-row label{min-width:180px}.option-row .danger{color:#bd2535;border-color:#efcbd0}.builtin-states{padding:14px;background:#f6f3ff;border-radius:14px}.builtin-states h3{margin-top:0}
